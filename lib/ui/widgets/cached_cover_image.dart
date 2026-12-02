@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/motion/motion_primitives.dart';
 import '../../data/repositories/music_repository.dart';
 
-/// Zero-spinner cover art widget backed by L1 memory + SQLite blob cache.
-/// Wrapped in [MotionHero] so hero transitions work automatically when enabled.
+/// Zero-spinner artwork widget backed by L1 memory + SQLite blob cache.
+/// Works for both square album covers and circular artist portraits.
 class CachedCoverImage extends StatelessWidget {
   const CachedCoverImage({
     super.key,
@@ -16,6 +16,10 @@ class CachedCoverImage extends StatelessWidget {
     required this.size,
     this.sizeTag = 'medium',
     this.borderRadius = 6,
+    this.circular = false,
+    this.cacheKeyOverride,
+    this.heroTagOverride,
+    this.placeholderIcon = Icons.music_note,
   });
 
   final MusicRepository repository;
@@ -24,49 +28,55 @@ class CachedCoverImage extends StatelessWidget {
   final double size;
   final String sizeTag;
   final double borderRadius;
+  final bool circular;
+  final String? cacheKeyOverride;
+  final Object? heroTagOverride;
+  final IconData placeholderIcon;
 
   @override
   Widget build(BuildContext context) {
-    final String key = MusicRepository.coverKey(albumId, sizeTag);
+    final String key =
+        cacheKeyOverride ?? MusicRepository.coverKey(albumId, sizeTag);
     final Uint8List? initialBytes = repository.cache.peekBlob(key)?.bytes;
+    final Object heroTag = heroTagOverride ?? 'album-cover-$albumId';
+
+    final Widget content = SizedBox(
+      width: size,
+      height: size,
+      child: StreamBuilder<Uint8List?>(
+        initialData: initialBytes,
+        stream: repository.watchArtwork(cacheKey: key, url: url),
+        builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+          final Uint8List? bytes = snap.data;
+          if (bytes == null || bytes.isEmpty) {
+            return ColoredBox(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Icon(
+                placeholderIcon,
+                size: size * 0.4,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            );
+          }
+          return Image.memory(
+            bytes,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          );
+        },
+      ),
+    );
 
     return MotionHero(
-      tag: 'album-cover-$albumId',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: StreamBuilder<Uint8List?>(
-            initialData: initialBytes,
-            stream: repository.watchCover(
-              albumId: albumId,
-              url: url,
-              sizeTag: sizeTag,
+      tag: heroTag,
+      child: circular
+          ? ClipOval(child: content)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(borderRadius),
+              child: content,
             ),
-            builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
-              final Uint8List? bytes = snap.data;
-              if (bytes == null || bytes.isEmpty) {
-                return ColoredBox(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: Icon(
-                    Icons.music_note,
-                    size: size * 0.45,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                );
-              }
-              return Image.memory(
-                bytes,
-                width: size,
-                height: size,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-              );
-            },
-          ),
-        ),
-      ),
     );
   }
 }

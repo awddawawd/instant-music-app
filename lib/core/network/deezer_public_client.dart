@@ -17,7 +17,7 @@ class ConditionalJsonResponse {
 }
 
 /// Persistent keep-alive HTTP client for Deezer's official public metadata API
-/// (https://api.deezer.com) and public cover art CDN only.
+/// (https://api.deezer.com) and public artwork CDN only.
 class DeezerPublicClient {
   DeezerPublicClient({
     http.Client? httpClient,
@@ -29,12 +29,38 @@ class DeezerPublicClient {
 
   Future<ConditionalJsonResponse> searchTracks(
     String query, {
-    int limit = 20,
+    int limit = 8,
     String? etag,
   }) {
     final Uri uri = Uri.https(
       'api.deezer.com',
       '/search/track',
+      <String, String>{'q': query, 'limit': '$limit'},
+    );
+    return _getJson(uri, etag: etag);
+  }
+
+  Future<ConditionalJsonResponse> searchArtists(
+    String query, {
+    int limit = 5,
+    String? etag,
+  }) {
+    final Uri uri = Uri.https(
+      'api.deezer.com',
+      '/search/artist',
+      <String, String>{'q': query, 'limit': '$limit'},
+    );
+    return _getJson(uri, etag: etag);
+  }
+
+  Future<ConditionalJsonResponse> searchAlbums(
+    String query, {
+    int limit = 5,
+    String? etag,
+  }) {
+    final Uri uri = Uri.https(
+      'api.deezer.com',
+      '/search/album',
       <String, String>{'q': query, 'limit': '$limit'},
     );
     return _getJson(uri, etag: etag);
@@ -56,12 +82,46 @@ class DeezerPublicClient {
     return _getJson(uri, etag: etag);
   }
 
+  Future<ConditionalJsonResponse> fetchArtist(
+    int artistId, {
+    String? etag,
+  }) {
+    final Uri uri = Uri.https('api.deezer.com', '/artist/$artistId');
+    return _getJson(uri, etag: etag);
+  }
+
+  Future<ConditionalJsonResponse> fetchArtistTopTracks(
+    int artistId, {
+    int limit = 10,
+    String? etag,
+  }) {
+    final Uri uri = Uri.https(
+      'api.deezer.com',
+      '/artist/$artistId/top',
+      <String, String>{'limit': '$limit'},
+    );
+    return _getJson(uri, etag: etag);
+  }
+
+  Future<ConditionalJsonResponse> fetchArtistAlbums(
+    int artistId, {
+    int limit = 25,
+    String? etag,
+  }) {
+    final Uri uri = Uri.https(
+      'api.deezer.com',
+      '/artist/$artistId/albums',
+      <String, String>{'limit': '$limit'},
+    );
+    return _getJson(uri, etag: etag);
+  }
+
   Future<Uint8List> fetchCoverBytes(String coverUrl) async {
     final Uri uri = Uri.parse(coverUrl);
     final http.Response resp = await _client.get(uri).timeout(timeout);
     if (resp.statusCode != 200) {
       throw http.ClientException(
-        'Cover fetch failed with HTTP ${resp.statusCode}',
+        'Artwork fetch failed with HTTP ${resp.statusCode}',
         uri,
       );
     }

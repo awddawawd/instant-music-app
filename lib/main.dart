@@ -46,9 +46,10 @@ class InstantMusicApp extends StatefulWidget {
 }
 
 class _InstantMusicAppState extends State<InstantMusicApp> {
-  /// Starts with zero animations everywhere; flip to [MotionTokens.standard]
-  /// later (or via the app bar button) without touching any screen/data code.
-  MotionTokens _motionTokens = MotionTokens.instant;
+  /// Starts with zero animations everywhere; switch to [MotionTokens.standard]
+  /// later in this single line without touching any screen or data code.
+  static const MotionTokens _motionTokens = MotionTokens.instant;
+
   late final AppLifecycleListener _lifecycleListener;
   late final StreamSubscription<MutationRollbackEvent> _rollbackSub;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
@@ -82,25 +83,17 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
     super.dispose();
   }
 
-  void _toggleMotion() {
-    setState(() {
-      _motionTokens = _motionTokens.isInstant
-          ? MotionTokens.standard
-          : MotionTokens.instant;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return MotionScope(
       tokens: _motionTokens,
       child: MaterialApp(
         scaffoldMessengerKey: _messengerKey,
-        title: 'Local-First Music',
+        debugShowCheckedModeBanner: false,
+        title: 'Instant Music',
         theme: ThemeData(
           useMaterial3: true,
           colorSchemeSeed: Colors.indigo,
-          // Disable Material splash animations when running in instant mode.
           splashFactory: _motionTokens.isInstant
               ? NoSplash.splashFactory
               : InkSparkle.splashFactory,
@@ -108,7 +101,6 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
         home: SearchScreen(
           repository: widget.repository,
           library: widget.library,
-          onToggleMotion: _toggleMotion,
         ),
       ),
     );

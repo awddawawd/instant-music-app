@@ -193,6 +193,9 @@ class LocalCacheStore {
       unawaited(_touchJson(key));
       return mem;
     }
+    if (_closed || !_db.isOpen) {
+      return null;
+    }
 
     final List<Map<String, Object?>> rows = await _db.query(
       'json_cache',
@@ -228,6 +231,9 @@ class LocalCacheStore {
     required Duration ttl,
     String? etag,
   }) async {
+    if (_closed || !_db.isOpen) {
+      return;
+    }
     final DateTime now = _clock();
     final DateTime expiresAt = now.add(ttl);
     final String encoded = jsonEncode(payload);

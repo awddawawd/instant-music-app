@@ -5,11 +5,12 @@ A cross-platform (iOS + Android) Flutter starter designed for **zero loading spi
 ## Architecture
 
 - **`lib/core/cache/local_cache_store.dart`** — Reactive SQLite + L1 in-memory cache with per-namespace TTLs, ETag renewal, and bounded LRU eviction (default 5,000 JSON entries, 100 MB cover art cap).
+- **`lib/core/search/search_intent_resolver.dart`** — Statistical intent resolver combining normalized text similarity, popularity priors (fan counts, track rank, studio album vs. single), and cross-endpoint ownership consensus so searching an artist opens the Artist page directly, an album opens the Album page, and a track opens the Track page.
 - **`lib/core/sync/sync_engine.dart`** — Priority background worker pool (`P0` critical cold miss, `P1` touch-down/viewport prefetch, `P2` foreground stale refresh) with single-flight request deduplication, priority promotion, concurrency cap, and `TokenBucketRateLimiter`.
 - **`lib/core/sync/library_outbox.dart`** — Optimistic UI Favorites & Playlists store backed by an atomic SQLite `mutation_outbox` queue with opposite-op coalescing, exponential-backoff retry, and automatic rollback on permanent server rejection.
 - **`lib/core/motion/`** — Centralized `MotionTokens` defaulting to `MotionTokens.instant` (`Duration.zero`, zero tickers, pass-through `MotionPresence` / `MotionHero` / `InstantOrAnimatedRoute`). Flip `_motionTokens` in `lib/main.dart` to `MotionTokens.standard` later to enable transitions app-wide without refactoring screens or data code.
-- **`lib/data/repositories/music_repository.dart`** — Local-first Stale-While-Revalidate (SWR) layer: UI streams read exclusively from SQLite; background sync patches updates silently.
-- **`lib/ui/`** — `TouchPrefetchTile` (`onPointerDown` prefetching), scroll-velocity-aware lookahead, instant partial-data handoff into `TrackDetailScreen`, and `LibraryScreen` with live outbox status.
+- **`lib/data/repositories/music_repository.dart`** — Local-first Stale-While-Revalidate (SWR) layer with parallel 3-endpoint statistical intent caching (`resolveSearchIntent`) and auto-prefetching.
+- **`lib/ui/`** — Minimalist zero-chrome omni-search home routing straight to `ArtistScreen`, `AlbumScreen`, or `TrackDetailScreen`, plus `LibraryScreen`.
 
 ## Commands
 

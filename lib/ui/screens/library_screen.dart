@@ -11,8 +11,8 @@ import '../widgets/cached_cover_image.dart';
 import '../widgets/touch_prefetch_tile.dart';
 import 'track_detail_screen.dart';
 
-/// Zero-spinner local-first Library screen backed by [LibraryOutboxStore].
-/// Displays Favorites, Playlists, and live Outbox queue telemetry.
+/// Calm, zero-spinner local-first Library screen backed by [LibraryOutboxStore].
+/// Outbox indicator stays hidden unless mutations are actively pending offline.
 class LibraryScreen extends StatelessWidget {
   const LibraryScreen({
     super.key,
@@ -32,7 +32,7 @@ class LibraryScreen extends StatelessWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'Playlist name'),
+          decoration: const InputDecoration(hintText: 'Name'),
           onSubmitted: (String value) => Navigator.of(ctx).pop(value),
         ),
         actions: <Widget>[
@@ -60,11 +60,12 @@ class LibraryScreen extends StatelessWidget {
       animationDuration: MotionScope.of(context).screenDuration,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Library'),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
           actions: <Widget>[
             IconButton(
               tooltip: 'New Playlist',
-              icon: const Icon(Icons.playlist_add),
+              icon: const Icon(Icons.add),
               onPressed: () => _promptCreatePlaylist(context),
             ),
           ],
@@ -77,7 +78,7 @@ class LibraryScreen extends StatelessWidget {
         ),
         body: Column(
           children: <Widget>[
-            _OutboxBanner(library: library),
+            _QuietOutboxNotice(library: library),
             Expanded(
               child: TabBarView(
                 children: <Widget>[
@@ -93,8 +94,8 @@ class LibraryScreen extends StatelessWidget {
   }
 }
 
-class _OutboxBanner extends StatelessWidget {
-  const _OutboxBanner({required this.library});
+class _QuietOutboxNotice extends StatelessWidget {
+  const _QuietOutboxNotice({required this.library});
 
   final LibraryOutboxStore library;
 
@@ -105,24 +106,25 @@ class _OutboxBanner extends StatelessWidget {
       stream: library.watchOutboxStats(),
       builder: (BuildContext context, AsyncSnapshot<OutboxStats> snap) {
         final OutboxStats s = snap.data ?? library.outboxStats;
-        return Container(
-          width: double.infinity,
+        if (s.pendingCount == 0) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
           child: Row(
             children: <Widget>[
               Expanded(
                 child: Text(
-                  'Outbox — pending: ${s.pendingCount} • synced: ${s.syncedCount} • '
-                  'coalesced: ${s.coalescedCount} • rolled back: ${s.rolledBackCount}',
-                  style: Theme.of(context).textTheme.labelSmall,
+                  '${s.pendingCount} pending sync',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                 ),
               ),
-              if (s.pendingCount > 0)
-                TextButton(
-                  onPressed: () => unawaited(library.flush()),
-                  child: const Text('Flush'),
-                ),
+              TextButton(
+                onPressed: () => unawaited(library.flush()),
+                child: const Text('Retry'),
+              ),
             ],
           ),
         );
@@ -145,11 +147,10 @@ class _FavoritesTab extends StatelessWidget {
       builder: (BuildContext context, AsyncSnapshot<List<TrackSummary>> snap) {
         final List<TrackSummary> tracks = snap.data ?? const <TrackSummary>[];
         if (tracks.isEmpty) {
-          return const Center(
-            child: Text('Tap the heart on any track to favorite it instantly.'),
-          );
+          return const SizedBox.shrink();
         }
         return ListView.builder(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           itemCount: tracks.length,
           itemBuilder: (BuildContext context, int index) {
             final TrackSummary track = tracks[index];
@@ -169,11 +170,12 @@ class _FavoritesTab extends StatelessWidget {
                 );
               },
               child: ListTile(
+                contentPadding: EdgeInsets.zero,
                 leading: CachedCoverImage(
                   repository: repository,
                   albumId: track.albumId,
                   url: track.coverMediumUrl,
-                  size: 48,
+                  size: 44,
                 ),
                 title: Text(
                   track.title,
@@ -181,13 +183,16 @@ class _FavoritesTab extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  '${track.artistName} • ${track.albumTitle}',
+                  track.artistName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: IconButton(
-                  tooltip: 'Remove from Favorites',
-                  icon: const Icon(Icons.favorite, color: Colors.redAccent),
+                  icon: const Icon(
+                    Icons.favorite,
+                    color: Colors.redAccent,
+                    size: 20,
+                  ),
                   onPressed: () => unawaited(library.toggleFavorite(track)),
                 ),
               ),
@@ -214,17 +219,16 @@ class _PlaylistsTab extends StatelessWidget {
         final List<UserPlaylist> playlists =
             snap.data ?? const <UserPlaylist>[];
         if (playlists.isEmpty) {
-          return const Center(
-            child: Text('No playlists yet. Tap + above to create one.'),
-          );
+          return const SizedBox.shrink();
         }
         return ListView.builder(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           itemCount: playlists.length,
           itemBuilder: (BuildContext context, int index) {
             final UserPlaylist pl = playlists[index];
             return ListTile(
               key: ValueKey<String>(pl.playlistId),
-              leading: const Icon(Icons.queue_music),
+              contentPadding: EdgeInsets.zero,
               title: Text(pl.name),
               subtitle: Text('${pl.trackCount} tracks'),
               onTap: () {
@@ -261,32 +265,41 @@ class _PlaylistDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(playlist.name)),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        title: Text(playlist.name),
+      ),
       body: StreamBuilder<List<TrackSummary>>(
         initialData: library.playlistTracksSync(playlist.playlistId),
         stream: library.watchPlaylistTracks(playlist.playlistId),
         builder: (BuildContext context, AsyncSnapshot<List<TrackSummary>> snap) {
           final List<TrackSummary> tracks = snap.data ?? const <TrackSummary>[];
           if (tracks.isEmpty) {
-            return const Center(child: Text('No tracks in this playlist yet.'));
+            return const SizedBox.shrink();
           }
           return ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             itemCount: tracks.length,
             itemBuilder: (BuildContext context, int index) {
               final TrackSummary track = tracks[index];
               return ListTile(
                 key: ValueKey<int>(track.trackId),
+                contentPadding: EdgeInsets.zero,
                 leading: CachedCoverImage(
                   repository: repository,
                   albumId: track.albumId,
                   url: track.coverMediumUrl,
                   size: 44,
                 ),
-                title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: Text(track.artistName, maxLines: 1),
                 trailing: IconButton(
-                  tooltip: 'Remove from Playlist',
-                  icon: const Icon(Icons.remove_circle_outline),
+                  icon: const Icon(Icons.remove_circle_outline, size: 20),
                   onPressed: () => unawaited(
                     library.removeTrackFromPlaylist(
                       playlist.playlistId,

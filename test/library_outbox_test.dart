@@ -49,6 +49,7 @@ class _FakeLibraryRemote implements LibrarySyncRemote {
 TrackSummary _sampleTrack(int id) => TrackSummary(
       trackId: id,
       title: 'Track $id',
+      artistId: 50 + id,
       artistName: 'Artist $id',
       albumId: 100 + id,
       albumTitle: 'Album $id',
