@@ -2,70 +2,40 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads/fake_download_manager.dart';
 import '../../core/motion/motion_primitives.dart';
 import '../../core/motion/motion_tokens.dart';
+import '../../core/player/playback_controller.dart';
 import '../../core/search/search_intent_resolver.dart';
 import '../../core/sync/library_outbox.dart';
 import '../../data/models/music_models.dart';
 import '../../data/repositories/music_repository.dart';
 import '../navigation/entity_navigator.dart';
 import '../widgets/cached_cover_image.dart';
+import '../widgets/download_status_icon.dart';
+import '../widgets/track_action_sheet.dart';
 import 'album_screen.dart';
 import 'artist_screen.dart';
 
-/// Minimalist Track page using instant partial-data handoff and optimistic
-/// favorite / playlist actions backed by [LibraryOutboxStore].
+/// Minimalist Track page with instant Play, Add-to-Queue, Favorite, Download,
+/// and tappable Artist/Album links.
 class TrackDetailScreen extends StatelessWidget {
   const TrackDetailScreen({
     super.key,
     required this.repository,
     required this.library,
+    required this.player,
+    required this.downloads,
     required this.summary,
     this.alternates = const <ResolvedEntity>[],
   });
 
   final MusicRepository repository;
   final LibraryOutboxStore library;
+  final PlaybackController player;
+  final FakeDownloadManager downloads;
   final TrackSummary summary;
   final List<ResolvedEntity> alternates;
-
-  Future<void> _showPlaylistPicker(BuildContext context) async {
-    final List<UserPlaylist> playlists = library.playlistsSync;
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext ctx) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ListTile(
-                leading: const Icon(Icons.add),
-                title: const Text('New playlist'),
-                onTap: () async {
-                  Navigator.of(ctx).pop();
-                  final UserPlaylist created = await library.createPlaylist(
-                    'Playlist ${library.playlistsSync.length + 1}',
-                  );
-                  await library.addTrackToPlaylist(created.playlistId, summary);
-                },
-              ),
-              for (final UserPlaylist pl in playlists)
-                ListTile(
-                  key: ValueKey<String>(pl.playlistId),
-                  leading: const Icon(Icons.queue_music),
-                  title: Text(pl.name),
-                  subtitle: Text('${pl.trackCount} tracks'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    unawaited(library.addTrackToPlaylist(pl.playlistId, summary));
-                  },
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
 
   void _openArtist(BuildContext context, int artistId, String artistName) {
     if (artistId <= 0) {
@@ -86,6 +56,8 @@ class TrackDetailScreen extends StatelessWidget {
         builder: (_) => ArtistScreen(
           repository: repository,
           library: library,
+          player: player,
+          downloads: downloads,
           summary: artist,
         ),
       ),
@@ -114,6 +86,8 @@ class TrackDetailScreen extends StatelessWidget {
         builder: (_) => AlbumScreen(
           repository: repository,
           library: library,
+          player: player,
+          downloads: downloads,
           summary: album,
         ),
       ),
@@ -132,10 +106,17 @@ class TrackDetailScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: <Widget>[
+          DownloadStatusButton(downloads: downloads, track: summary),
           IconButton(
-            tooltip: 'Add to Playlist',
+            tooltip: 'Add to playlist',
             icon: const Icon(Icons.playlist_add),
-            onPressed: () => _showPlaylistPicker(context),
+            onPressed: () => unawaited(
+              showPlaylistPickerSheet(
+                context: context,
+                library: library,
+                track: summary,
+              ),
+            ),
           ),
           StreamBuilder<Set<int>>(
             initialData: library.favoriteIdsSync,
@@ -144,7 +125,7 @@ class TrackDetailScreen extends StatelessWidget {
               final bool isFav =
                   (snap.data ?? library.favoriteIdsSync).contains(summary.trackId);
               return IconButton(
-                tooltip: isFav ? 'Remove Favorite' : 'Favorite',
+                tooltip: isFav ? 'Remove favorite' : 'Favorite',
                 icon: Icon(
                   isFav ? Icons.favorite : Icons.favorite_border,
                   color: isFav ? Colors.redAccent : null,
@@ -160,8 +141,9 @@ class TrackDetailScreen extends StatelessWidget {
         stream: repository.watchTrack(summary.trackId),
         builder: (BuildContext context, AsyncSnapshot<TrackDetail?> snap) {
           final TrackDetail? detail = snap.data;
-          final int artistId =
-              (detail != null && detail.artistId > 0) ? detail.artistId : summary.artistId;
+          final int artistId = (detail != null && detail.artistId > 0)
+              ? detail.artistId
+              : summary.artistId;
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
@@ -171,12 +153,12 @@ class TrackDetailScreen extends StatelessWidget {
                   repository: repository,
                   albumId: summary.albumId,
                   url: summary.coverXlUrl,
-                  size: 240,
+                  size: 230,
                   sizeTag: 'xl',
                   borderRadius: 12,
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
               Text(
                 summary.title,
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -197,10 +179,7 @@ class TrackDetailScreen extends StatelessWidget {
                     ),
                   ),
                   if (summary.albumTitle.isNotEmpty) ...<Widget>[
-                    Text(
-                      '·',
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
+                    Text('·', style: Theme.of(context).textTheme.bodyLarge),
                     GestureDetector(
                       onTap: () => _openAlbum(context),
                       child: Text(
@@ -214,7 +193,24 @@ class TrackDetailScreen extends StatelessWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: () => unawaited(player.playTrack(summary)),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Play'),
+                  ),
+                  const SizedBox(width: 10),
+                  IconButton.filledTonal(
+                    tooltip: 'Add to queue',
+                    icon: const Icon(Icons.queue_music),
+                    onPressed: () => player.addToQueue(summary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
               MotionPresence(
                 visible: detail != null,
                 placeholder: _QuietMetaList(
@@ -241,6 +237,8 @@ class TrackDetailScreen extends StatelessWidget {
               AlternatesFooter(
                 repository: repository,
                 library: library,
+                player: player,
+                downloads: downloads,
                 alternates: alternates,
               ),
             ],

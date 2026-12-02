@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads/fake_download_manager.dart';
 import '../../core/motion/motion_primitives.dart';
 import '../../core/motion/motion_tokens.dart';
+import '../../core/player/playback_controller.dart';
 import '../../core/search/search_intent_resolver.dart';
 import '../../core/sync/library_outbox.dart';
 import '../../data/repositories/music_repository.dart';
@@ -15,6 +17,8 @@ void openResolvedEntity({
   required BuildContext context,
   required MusicRepository repository,
   required LibraryOutboxStore library,
+  required PlaybackController player,
+  required FakeDownloadManager downloads,
   required ResolvedEntity entity,
   List<ResolvedEntity> alternates = const <ResolvedEntity>[],
   bool replace = false,
@@ -23,18 +27,24 @@ void openResolvedEntity({
     SearchEntityKind.artist => ArtistScreen(
         repository: repository,
         library: library,
+        player: player,
+        downloads: downloads,
         summary: entity.artist!,
         alternates: alternates,
       ),
     SearchEntityKind.album => AlbumScreen(
         repository: repository,
         library: library,
+        player: player,
+        downloads: downloads,
         summary: entity.album!,
         alternates: alternates,
       ),
     SearchEntityKind.track => TrackDetailScreen(
         repository: repository,
         library: library,
+        player: player,
+        downloads: downloads,
         summary: entity.track!,
         alternates: alternates,
       ),
@@ -51,18 +61,21 @@ void openResolvedEntity({
   }
 }
 
-/// Unobtrusive bottom strip shown only when search returned close alternates,
-/// letting the user pivot in one tap without cluttering the main view.
+/// Unobtrusive bottom strip shown only when search returned close alternates.
 class AlternatesFooter extends StatelessWidget {
   const AlternatesFooter({
     super.key,
     required this.repository,
     required this.library,
+    required this.player,
+    required this.downloads,
     required this.alternates,
   });
 
   final MusicRepository repository;
   final LibraryOutboxStore library;
+  final PlaybackController player;
+  final FakeDownloadManager downloads;
   final List<ResolvedEntity> alternates;
 
   @override
@@ -93,6 +106,8 @@ class AlternatesFooter extends StatelessWidget {
                       context: context,
                       repository: repository,
                       library: library,
+                      player: player,
+                      downloads: downloads,
                       entity: alt,
                       replace: true,
                     ),

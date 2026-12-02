@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads/fake_download_manager.dart';
 import '../../core/motion/motion_primitives.dart';
 import '../../core/motion/motion_tokens.dart';
+import '../../core/player/playback_controller.dart';
 import '../../core/search/search_intent_resolver.dart';
 import '../../core/sync/library_outbox.dart';
 import '../../data/models/music_models.dart';
@@ -11,22 +13,26 @@ import '../../data/repositories/music_repository.dart';
 import '../navigation/entity_navigator.dart';
 import '../widgets/cached_cover_image.dart';
 import '../widgets/touch_prefetch_tile.dart';
+import '../widgets/track_action_sheet.dart';
 import 'album_screen.dart';
-import 'track_detail_screen.dart';
 
-/// Minimalist, content-first Artist page opened directly when statistical
-/// intent resolves a query (e.g. "Bekar") to an artist.
+/// Minimalist Artist page: tapping any Popular track plays it immediately and
+/// loads the artist's top tracks into the queue; long-press opens quick actions.
 class ArtistScreen extends StatelessWidget {
   const ArtistScreen({
     super.key,
     required this.repository,
     required this.library,
+    required this.player,
+    required this.downloads,
     required this.summary,
     this.alternates = const <ResolvedEntity>[],
   });
 
   final MusicRepository repository;
   final LibraryOutboxStore library;
+  final PlaybackController player;
+  final FakeDownloadManager downloads;
   final ArtistSummary summary;
   final List<ResolvedEntity> alternates;
 
@@ -76,7 +82,7 @@ class ArtistScreen extends StatelessWidget {
               repository: repository,
               albumId: 0,
               url: summary.pictureXlUrl,
-              size: 152,
+              size: 148,
               circular: true,
               cacheKeyOverride:
                   MusicRepository.artistPictureKey(summary.artistId, 'xl'),
@@ -112,7 +118,7 @@ class ArtistScreen extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
           Text(
             'Popular',
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -120,76 +126,100 @@ class ArtistScreen extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 8),
-          StreamBuilder<Set<int>>(
-            initialData: library.favoriteIdsSync,
-            stream: library.watchFavoriteIds(),
-            builder: (BuildContext context, AsyncSnapshot<Set<int>> favSnap) {
-              final Set<int> favIds = favSnap.data ?? library.favoriteIdsSync;
-              return StreamBuilder<List<TrackSummary>?>(
-                initialData: initialTop,
-                stream: repository.watchArtistTopTracks(summary.artistId),
-                builder: (
-                  BuildContext context,
-                  AsyncSnapshot<List<TrackSummary>?> snap,
-                ) {
-                  final List<TrackSummary>? tracks = snap.data;
-                  if (tracks == null) {
-                    return Column(
-                      children: List<Widget>.generate(
-                        5,
-                        (_) => const _QuietRowPlaceholder(),
-                      ),
-                    );
-                  }
-                  return Column(
-                    children: tracks.take(8).map((TrackSummary track) {
-                      final bool isFav = favIds.contains(track.trackId);
-                      return TouchPrefetchTile(
-                        key: ValueKey<int>(track.trackId),
-                        onPointerDownPrefetch: () =>
-                            repository.prefetchTrackBundle(track),
-                        onTap: () {
-                          Navigator.of(context).push<void>(
-                            InstantOrAnimatedRoute<void>(
-                              tokens: MotionScope.of(context),
-                              builder: (_) => TrackDetailScreen(
+          StreamBuilder<PlaybackState>(
+            initialData: player.state,
+            stream: player.stateStream,
+            builder: (BuildContext context, AsyncSnapshot<PlaybackState> pSnap) {
+              final int? activeId =
+                  (pSnap.data ?? player.state).currentTrack?.trackId;
+              return StreamBuilder<Set<int>>(
+                initialData: library.favoriteIdsSync,
+                stream: library.watchFavoriteIds(),
+                builder:
+                    (BuildContext context, AsyncSnapshot<Set<int>> favSnap) {
+                  final Set<int> favIds =
+                      favSnap.data ?? library.favoriteIdsSync;
+                  return StreamBuilder<List<TrackSummary>?>(
+                    initialData: initialTop,
+                    stream: repository.watchArtistTopTracks(summary.artistId),
+                    builder: (
+                      BuildContext context,
+                      AsyncSnapshot<List<TrackSummary>?> snap,
+                    ) {
+                      final List<TrackSummary>? tracks = snap.data;
+                      if (tracks == null) {
+                        return Column(
+                          children: List<Widget>.generate(
+                            5,
+                            (_) => const _QuietRowPlaceholder(),
+                          ),
+                        );
+                      }
+                      final List<TrackSummary> visible =
+                          tracks.take(8).toList();
+                      return Column(
+                        children: List<Widget>.generate(visible.length, (int i) {
+                          final TrackSummary track = visible[i];
+                          final bool isFav = favIds.contains(track.trackId);
+                          final bool isActive = activeId == track.trackId;
+                          return TouchPrefetchTile(
+                            key: ValueKey<int>(track.trackId),
+                            onPointerDownPrefetch: () =>
+                                repository.prefetchTrackBundle(track),
+                            onTap: () => unawaited(
+                              player.playContext(visible, startIndex: i),
+                            ),
+                            onLongPress: () => unawaited(
+                              showTrackActionSheet(
+                                context: context,
+                                track: track,
                                 repository: repository,
                                 library: library,
-                                summary: track,
+                                player: player,
+                                downloads: downloads,
+                              ),
+                            ),
+                            child: ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: CachedCoverImage(
+                                repository: repository,
+                                albumId: track.albumId,
+                                url: track.coverMediumUrl,
+                                size: 44,
+                              ),
+                              title: Text(
+                                track.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: isActive
+                                    ? TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      )
+                                    : null,
+                              ),
+                              subtitle: Text(
+                                track.albumTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: IconButton(
+                                icon: Icon(
+                                  isFav
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  color: isFav ? Colors.redAccent : null,
+                                  size: 20,
+                                ),
+                                onPressed: () =>
+                                    unawaited(library.toggleFavorite(track)),
                               ),
                             ),
                           );
-                        },
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: CachedCoverImage(
-                            repository: repository,
-                            albumId: track.albumId,
-                            url: track.coverMediumUrl,
-                            size: 44,
-                          ),
-                          title: Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            track.albumTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: IconButton(
-                            icon: Icon(
-                              isFav ? Icons.favorite : Icons.favorite_border,
-                              color: isFav ? Colors.redAccent : null,
-                              size: 20,
-                            ),
-                            onPressed: () =>
-                                unawaited(library.toggleFavorite(track)),
-                          ),
-                        ),
+                        }),
                       );
-                    }).toList(),
+                    },
                   );
                 },
               );
@@ -255,6 +285,8 @@ class ArtistScreen extends StatelessWidget {
                               builder: (_) => AlbumScreen(
                                 repository: repository,
                                 library: library,
+                                player: player,
+                                downloads: downloads,
                                 summary: album,
                               ),
                             ),
@@ -301,6 +333,8 @@ class ArtistScreen extends StatelessWidget {
           AlternatesFooter(
             repository: repository,
             library: library,
+            player: player,
+            downloads: downloads,
             alternates: alternates,
           ),
         ],

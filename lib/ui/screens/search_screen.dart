@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/downloads/fake_download_manager.dart';
 import '../../core/motion/motion_primitives.dart';
 import '../../core/motion/motion_tokens.dart';
+import '../../core/player/playback_controller.dart';
 import '../../core/search/search_intent_resolver.dart';
 import '../../core/sync/library_outbox.dart';
 import '../../data/models/music_models.dart';
@@ -11,23 +13,23 @@ import '../../data/repositories/music_repository.dart';
 import '../navigation/entity_navigator.dart';
 import '../widgets/cached_cover_image.dart';
 import '../widgets/touch_prefetch_tile.dart';
+import '../widgets/track_action_sheet.dart';
 import 'library_screen.dart';
-import 'track_detail_screen.dart';
 
 /// Ultra-minimalist home & intent-driven search screen.
-///
-/// No title bar, no preset chips, no debug banners, no mixed result lists:
-/// submitting a query resolves statistical intent and opens the exact
-/// Artist, Album, or Track page directly.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
     required this.repository,
     required this.library,
+    required this.player,
+    required this.downloads,
   });
 
   final MusicRepository repository;
   final LibraryOutboxStore library;
+  final PlaybackController player;
+  final FakeDownloadManager downloads;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -52,7 +54,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     final int requestId = ++_activeRequestId;
 
-    // 0 ms fast path if this query was already resolved and cached in L1.
+    // 0 ms fast path if already resolved and cached in L1.
     final IntentResolution? instant = widget.repository.peekSearchIntent(query);
     if (instant != null && instant.primary != null) {
       if (_statusMessage != null) {
@@ -62,10 +64,11 @@ class _SearchScreenState extends State<SearchScreen> {
         context: context,
         repository: widget.repository,
         library: widget.library,
+        player: widget.player,
+        downloads: widget.downloads,
         entity: instant.primary!,
         alternates: instant.alternates,
       );
-      // Quietly trigger SWR check in background if stale.
       unawaited(widget.repository.resolveSearchIntent(query));
       return;
     }
@@ -89,6 +92,8 @@ class _SearchScreenState extends State<SearchScreen> {
       context: context,
       repository: widget.repository,
       library: widget.library,
+      player: widget.player,
+      downloads: widget.downloads,
       entity: resolution.primary!,
       alternates: resolution.alternates,
     );
@@ -137,6 +142,8 @@ class _SearchScreenState extends State<SearchScreen> {
                           builder: (_) => LibraryScreen(
                             repository: widget.repository,
                             library: widget.library,
+                            player: widget.player,
+                            downloads: widget.downloads,
                           ),
                         ),
                       );
@@ -180,18 +187,19 @@ class _SearchScreenState extends State<SearchScreen> {
                         key: ValueKey<int>(track.trackId),
                         onPointerDownPrefetch: () =>
                             widget.repository.prefetchTrackBundle(track),
-                        onTap: () {
-                          Navigator.of(context).push<void>(
-                            InstantOrAnimatedRoute<void>(
-                              tokens: MotionScope.of(context),
-                              builder: (_) => TrackDetailScreen(
-                                repository: widget.repository,
-                                library: widget.library,
-                                summary: track,
-                              ),
-                            ),
-                          );
-                        },
+                        onTap: () => unawaited(
+                          widget.player.playContext(favs, startIndex: index),
+                        ),
+                        onLongPress: () => unawaited(
+                          showTrackActionSheet(
+                            context: context,
+                            track: track,
+                            repository: widget.repository,
+                            library: widget.library,
+                            player: widget.player,
+                            downloads: widget.downloads,
+                          ),
+                        ),
                         child: ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: CachedCoverImage(

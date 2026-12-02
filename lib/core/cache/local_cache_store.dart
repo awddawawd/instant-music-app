@@ -53,7 +53,7 @@ class LocalCacheStore {
   })  : _db = database,
         _clock = clock ?? DateTime.now;
 
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
 
   final Database _db;
   final int maxJsonEntries;
@@ -117,6 +117,17 @@ class LocalCacheStore {
     );
   }
 
+  static Future<void> _createV3DownloadTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS fake_downloads (
+        track_id INTEGER PRIMARY KEY,
+        track_json TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        downloaded_at INTEGER NOT NULL
+      )
+    ''');
+  }
+
   /// Opens (or creates) the SQLite database at [dbPath] or [inMemoryDatabasePath].
   static Future<LocalCacheStore> open({
     String? dbPath,
@@ -164,10 +175,14 @@ class LocalCacheStore {
         );
 
         await _createV2LibraryTables(db);
+        await _createV3DownloadTables(db);
       },
       onUpgrade: (Database db, int oldVersion, int newVersion) async {
         if (oldVersion < 2) {
           await _createV2LibraryTables(db);
+        }
+        if (oldVersion < 3) {
+          await _createV3DownloadTables(db);
         }
       },
     );

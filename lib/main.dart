@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/cache/local_cache_store.dart';
+import 'core/downloads/fake_download_manager.dart';
 import 'core/motion/motion_tokens.dart';
 import 'core/network/deezer_public_client.dart';
+import 'core/player/playback_controller.dart';
 import 'core/sync/library_outbox.dart';
 import 'core/sync/sync_engine.dart';
 import 'data/repositories/music_repository.dart';
+import 'ui/player/mini_player_bar.dart';
 import 'ui/screens/search_screen.dart';
 
 Future<void> main() async {
@@ -28,7 +31,24 @@ Future<void> main() async {
   );
   await library.init();
 
-  runApp(InstantMusicApp(repository: repository, library: library));
+  // Persistent simulated offline download manager sharing SQLite DB.
+  final FakeDownloadManager downloads = FakeDownloadManager(
+    database: cache.database,
+  );
+  await downloads.init();
+
+  // Spotify-style playback + queue engine (plays official 30s public previews
+  // with seamless offline simulated fallback).
+  final PlaybackController player = PlaybackController(repository: repository);
+
+  runApp(
+    InstantMusicApp(
+      repository: repository,
+      library: library,
+      player: player,
+      downloads: downloads,
+    ),
+  );
 }
 
 class InstantMusicApp extends StatefulWidget {
@@ -36,10 +56,14 @@ class InstantMusicApp extends StatefulWidget {
     super.key,
     required this.repository,
     required this.library,
+    required this.player,
+    required this.downloads,
   });
 
   final MusicRepository repository;
   final LibraryOutboxStore library;
+  final PlaybackController player;
+  final FakeDownloadManager downloads;
 
   @override
   State<InstantMusicApp> createState() => _InstantMusicAppState();
@@ -54,6 +78,8 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
   late final StreamSubscription<MutationRollbackEvent> _rollbackSub;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ValueNotifier<bool> _nowPlayingOpen = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -80,6 +106,7 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
   void dispose() {
     _rollbackSub.cancel();
     _lifecycleListener.dispose();
+    _nowPlayingOpen.dispose();
     super.dispose();
   }
 
@@ -88,6 +115,7 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
     return MotionScope(
       tokens: _motionTokens,
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
         scaffoldMessengerKey: _messengerKey,
         debugShowCheckedModeBanner: false,
         title: 'Instant Music',
@@ -98,9 +126,26 @@ class _InstantMusicAppState extends State<InstantMusicApp> {
               ? NoSplash.splashFactory
               : InkSparkle.splashFactory,
         ),
+        builder: (BuildContext context, Widget? child) {
+          return Column(
+            children: <Widget>[
+              Expanded(child: child ?? const SizedBox.shrink()),
+              MiniPlayerBar(
+                navigatorKey: _navigatorKey,
+                repository: widget.repository,
+                library: widget.library,
+                player: widget.player,
+                downloads: widget.downloads,
+                nowPlayingOpen: _nowPlayingOpen,
+              ),
+            ],
+          );
+        },
         home: SearchScreen(
           repository: widget.repository,
           library: widget.library,
+          player: widget.player,
+          downloads: widget.downloads,
         ),
       ),
     );
